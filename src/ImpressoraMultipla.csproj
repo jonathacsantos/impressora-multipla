@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AssemblyName>ImpressoraMultipla</AssemblyName>
+    <RootNamespace>ImpressoraMultipla</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Impressora Múltipla</Product>
+    <AssemblyTitle>Impressora Múltipla</AssemblyTitle>
+    <Company>Projeto Impressora Múltipla</Company>
+    <ApplicationIcon>icone.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Runtime.Serialization" />
+    <EmbeddedResource Include="icone.ico" LogicalName="icone.ico" />
+    <EmbeddedResource Include="idiomas\*.json" LogicalName="idiomas.%(Filename)%(Extension)" WithCulture="false" />
+    <None Include="..\terceiros\pdfium\x64\pdfium.dll" Link="x64\pdfium.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\terceiros\pdfium\x86\pdfium.dll" Link="x86\pdfium.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
