@@ -9,11 +9,11 @@
 ## Como usar
 
 1. Baixe o instalador na página **Releases** e abra. O Windows pode avisar "editor desconhecido", porque o programa não tem assinatura digital paga: clique em **Mais informações → Executar assim mesmo**.
-2. Na tela do programa, marque as impressoras que devem receber cada impressão e quantas cópias em cada uma.
+2. Na tela do programa, ligue as impressoras que devem receber cada impressão e escolha quantas cópias em cada uma.
 3. Clique em **Imprimir teste**.
 4. Em qualquer programa, imprima escolhendo **Impressora Múltipla**.
 
-O programa fica ao lado do relógio e abre junto com o Windows.
+O programa já fica funcionando depois de instalar e inicia sozinho com o Windows, ao lado do relógio. O visual acompanha o tema claro ou escuro do Windows; para fixar um deles ou trocar o idioma, use o menu **•••**.
 
 ## Folha ou Cupom/Etiqueta?
 
@@ -37,20 +37,20 @@ Clique em **+ Nova** para criar quantas impressoras virtuais quiser. Por exemplo
 
 ## Para técnicos
 
-Instalação silenciosa: `ImpressoraMultipla-Instalador-1.0.0.exe /S /IDIOMA=pt-BR` (ou `en`, `es`, `fr`, `de`).
+Instalação silenciosa: `ImpressoraMultipla-Instalador-1.1.0.exe /S /IDIOMA=pt-BR` (ou `en`, `es`, `fr`, `de`).
 A configuração fica em `C:\ProgramData\ImpressoraMultipla\config.json`, e o registro de erros em `registro.txt`, na mesma pasta.
 
 Cada impressora virtual usa um driver que já existe no Windows (o *Microsoft Print To PDF*, ou o da própria térmica) ligado a uma porta TCP aberta só em `127.0.0.1`. O programa recebe cada trabalho nessa porta e o repete nos destinos. Nenhum driver novo é instalado.
 
 ## Problemas?
 
-Clique em **Copiar diagnóstico** e cole numa *issue*. Confira antes: o texto contém os nomes das suas impressoras.
+No menu **•••**, clique em **Copiar diagnóstico** e cole numa *issue*. Confira antes: o texto contém os nomes das suas impressoras.
 
 ## Contribuir
 
 - **Traduzir:** copie `src/idiomas/en.json`, traduza o lado direito e acrescente o idioma em `src/Idioma.cs`. `python3 testes/verificar_idiomas.py` confere se falta algo.
 - **Compilar:** `scripts/construir.sh`, com .NET SDK 8 e NSIS.
-- **Lançar versão:** mude `<Version>` em `src/ImpressoraMultipla.csproj` e envie uma tag `v1.0.0`. O GitHub compila, testa num Windows real e publica o instalador.
+- **Lançar versão:** mude `<Version>` em `src/ImpressoraMultipla.csproj` e envie uma tag com o mesmo número, como `v1.1.0`. O GitHub compila, testa num Windows real e publica o instalador.
 
 ## Licença
 
