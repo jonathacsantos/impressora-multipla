@@ -144,6 +144,7 @@ Section
   CreateShortcut "$SMPROGRAMS\$(NOME).lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKLM "Software\ImpressoraMultipla" "Idioma" $LANGUAGE
   WriteRegStr HKLM "Software\ImpressoraMultipla" "Atalho" "$SMPROGRAMS\$(NOME).lnk"
+  ; inicia com o Windows, para todos os usuários do computador
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "ImpressoraMultipla" '"$INSTDIR\${EXE}" --fundo'
   WriteRegStr HKLM "${CHAVE}" "DisplayName" "$(NOME)"
   WriteRegStr HKLM "${CHAVE}" "DisplayVersion" "${VERSAO}"
@@ -155,6 +156,13 @@ Section
   WriteRegDWORD HKLM "${CHAVE}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $1 $2 $3
   WriteRegDWORD HKLM "${CHAVE}" "EstimatedSize" $1
+
+  ; já deixa funcionando, sem esperar reiniciar. O explorer abre como o usuário comum,
+  ; e o atalho existe só porque o explorer não repassa parâmetros.
+  CreateShortcut "$INSTDIR\Iniciar.lnk" "$INSTDIR\${EXE}" "--fundo"
+  ${IfNot} ${Silent}
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\Iniciar.lnk"'
+  ${EndIf}
   SetErrorLevel $0
 SectionEnd
 
@@ -186,6 +194,7 @@ Section Uninstall
   Delete "$INSTDIR\${EXE}"
   Delete "$INSTDIR\${EXE}.config"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\Iniciar.lnk"
   Delete "$INSTDIR\Desinstalar.exe"
   Delete "$INSTDIR\x64\pdfium.dll"
   Delete "$INSTDIR\x86\pdfium.dll"
