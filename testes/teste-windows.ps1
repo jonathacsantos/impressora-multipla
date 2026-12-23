@@ -29,7 +29,10 @@ $c = Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json
 $c.Impressoras[0].Destinos = @(@{ Impressora = 'Destino A'; Copias = 1 }, @{ Impressora = 'Destino B'; Copias = 1 })
 [IO.File]::WriteAllText($cfg, ($c | ConvertTo-Json -Depth 6))
 
-Start-Process "$env:ProgramFiles\ImpressoraMultipla\ImpressoraMultipla.exe" '--fundo'
+# Abre exatamente como o Windows abriria ao ligar
+$inicio = (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run').ImpressoraMultipla
+if ($inicio -notmatch '^"(.+)" (--fundo)$') { throw "FALHOU inicio com o Windows: $inicio" }
+Start-Process $Matches[1] $Matches[2]
 $porta = $c.Impressoras[0].Porta
 Esperar { Get-NetTCPConnection -State Listen -LocalPort $porta -ErrorAction SilentlyContinue } 'programa escutando'
 
