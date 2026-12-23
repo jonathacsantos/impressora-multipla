@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace ImpressoraMultipla
 {
@@ -44,6 +45,17 @@ namespace ImpressoraMultipla
         }
     }
 
+    static class Inicio
+    {
+        /// <summary>O instalador registra o programa para abrir com o Windows, para todos os usuários do computador.</summary>
+        public static bool ComWindows()
+        {
+            using (var raiz = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default))
+            using (var k = raiz.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                return k?.GetValue("ImpressoraMultipla") != null;
+        }
+    }
+
     /// <summary>Vive ao lado do relógio e liga a tela, a configuração e o distribuidor.</summary>
     sealed class Aplicativo : ApplicationContext
     {
@@ -55,6 +67,8 @@ namespace ImpressoraMultipla
         TelaPrincipal tela;
         bool avisouPorta;
 
+        /// <summary>Alguma impressora virtual ainda não tem para onde mandar.</summary>
+        public bool FaltaEscolher => Config.Impressoras.Any(i => i.Destinos.Count == 0 && !i.Perguntar);
         public Config Config { get; }
         public List<Trabalho> Historico { get; } = new List<Trabalho>();
         public Icon Icone { get; }
@@ -66,6 +80,8 @@ namespace ImpressoraMultipla
             using (var s = typeof(Aplicativo).Assembly.GetManifestResourceStream("icone.ico")) Icone = new Icon(s);
             Config = LerConfig();
             Idioma.Usar(Config.Idioma);
+            Tema.Aplicar(Config.Tema);
+            SystemEvents.UserPreferenceChanged += WindowsMudou;
             emUso = Config.Impressoras.ToArray();
 
             distribuidor = new Distribuidor(() => emUso, Path.Combine(
@@ -81,6 +97,8 @@ namespace ImpressoraMultipla
             tentarDeNovo.Tick += (s, e) => Escutar();
             Escutar();
             if (abrirJanela) AbrirJanela();
+            else if (FaltaEscolher)
+                icone.ShowBalloonTip(10000, Idioma.T(Config.NomePadrao), Idioma.T("Falta escolher em quais impressoras imprimir. Clique aqui."), ToolTipIcon.Info);
         }
 
         static Config LerConfig()
@@ -100,7 +118,7 @@ namespace ImpressoraMultipla
         {
             icone.Text = Idioma.T(Config.NomePadrao);
             icone.ContextMenuStrip?.Dispose();
-            var menu = new ContextMenuStrip();
+            var menu = Tema.Menu();
             menu.Items.Add(Idioma.T("Abrir"), null, (s, e) => AbrirJanela()).Font = new Font(menu.Font, FontStyle.Bold);
             menu.Items.Add(Idioma.T("Sair"), null, (s, e) => Sair());
             icone.ContextMenuStrip = menu;
@@ -141,11 +159,36 @@ namespace ImpressoraMultipla
             Idioma.Usar(codigo);
             Config.Idioma = codigo;
             Salvar();
+            Refazer();
+        }
+
+        public void TrocarTema(string modo)
+        {
+            Config.Tema = modo;
+            Salvar();
+            if (Tema.Aplicar(modo)) Refazer();
+        }
+
+        /// <summary>O Windows trocou entre claro e escuro com o programa aberto. O aviso pode vir de outra thread.</summary>
+        void WindowsMudou(object s, UserPreferenceChangedEventArgs e)
+        {
+            if (e.Category == UserPreferenceCategory.General)
+                ponte.BeginInvoke((Action)(() => { if (Tema.Aplicar(Config.Tema)) Refazer(); }));
+        }
+
+        /// <summary>Recria menu e janela com o idioma e as cores atuais, no mesmo lugar e só se a janela estava aberta.</summary>
+        void Refazer()
+        {
             MontarMenu();
             var antiga = tela;
             tela = null;
-            AbrirJanela();
-            antiga?.Dispose();
+            if (antiga == null) return;
+            if (antiga.Visible)
+            {
+                tela = new TelaPrincipal(this) { StartPosition = FormStartPosition.Manual, Bounds = antiga.Bounds };
+                tela.Show();
+            }
+            antiga.Dispose();
         }
 
         public void Repetir(Trabalho t) => distribuidor.Repetir(t);
@@ -156,6 +199,15 @@ namespace ImpressoraMultipla
             if (Historico.Count > 50) Historico.RemoveAt(Historico.Count - 1);
             tela?.AtualizarHistorico();
             if (t.Falhou) icone.ShowBalloonTip(10000, t.Origem.Nome, t.Situacao, ToolTipIcon.Warning);
+        }
+
+        bool avisouQueContinua;
+        /// <summary>Na primeira vez que a janela é fechada, explica onde o programa ficou.</summary>
+        public void AvisarQueContinua()
+        {
+            if (avisouQueContinua) return;
+            avisouQueContinua = true;
+            icone.ShowBalloonTip(5000, Idioma.T(Config.NomePadrao), Idioma.T("Continuo funcionando aqui, ao lado do relógio."), ToolTipIcon.Info);
         }
 
         public void PedirJanela() => ponte.BeginInvoke((Action)AbrirJanela);
@@ -172,6 +224,7 @@ namespace ImpressoraMultipla
         {
             if (disposing)
             {
+                SystemEvents.UserPreferenceChanged -= WindowsMudou;
                 tentarDeNovo.Dispose();
                 icone.Dispose();
                 distribuidor.Dispose();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Printing;
 using System.IO;
@@ -8,259 +9,219 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using static ImpressoraMultipla.Visual;
 
 namespace ImpressoraMultipla
 {
-    static class Estilo
+    /// <summary>Impressoras reais, cada uma com sua chave e número de cópias.</summary>
+    sealed class ListaDestinos : Panel
     {
-        public static readonly Color Azul = Color.FromArgb(23, 105, 170);
-        public static readonly Color Cinza = Color.FromArgb(95, 99, 104);
-        public static readonly Font Normal = new Font("Segoe UI", 10f);
-        public static readonly Font Negrito = new Font("Segoe UI", 11f, FontStyle.Bold);
-        public static readonly Font Grande = new Font("Segoe UI", 16f, FontStyle.Bold);
-
-        public static Label Texto(string t, Font fonte = null, Color? cor = null) => new Label
-        {
-            Text = t, AutoSize = true, Font = fonte ?? Normal, ForeColor = cor ?? Color.FromArgb(32, 33, 36),
-            Margin = new Padding(3, 6, 3, 3), UseMnemonic = false, Anchor = AnchorStyles.Left
-        };
-
-        public static Button Botao(string t, EventHandler clique, bool principal = false)
-        {
-            var b = new Button
-            {
-                Text = t, AutoSize = true, Padding = new Padding(10, 4, 10, 4), Margin = new Padding(3, 6, 6, 6),
-                FlatStyle = FlatStyle.Flat, BackColor = principal ? Azul : Color.White, ForeColor = principal ? Color.White : Azul,
-                UseVisualStyleBackColor = false, UseMnemonic = false
-            };
-            b.FlatAppearance.BorderColor = Azul;
-            if (clique != null) b.Click += clique;
-            return b;
-        }
-
-        public static FlowLayoutPanel Linha(params Control[] c)
-        {
-            var p = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = Padding.Empty };
-            p.Controls.AddRange(c);
-            return p;
-        }
-
-        public static TableLayoutPanel Coluna() => new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 0, Padding = new Padding(16, 10, 16, 10),
-            ColumnStyles = { new ColumnStyle(SizeType.Percent, 100) }
-        };
-
-        public static void Por(TableLayoutPanel t, Control c, float porcento = 0)
-        {
-            t.RowStyles.Add(porcento > 0 ? new RowStyle(SizeType.Percent, porcento) : new RowStyle(SizeType.AutoSize));
-            t.Controls.Add(c, 0, t.RowCount++);
-        }
-
-        public static void Preparar(Form f, Aplicativo app)
-        {
-            f.Font = Normal;
-            f.BackColor = Color.White;
-            f.Icon = app.Icone;
-            f.AutoScaleMode = AutoScaleMode.Dpi;
-            f.AutoScaleDimensions = new SizeF(96, 96);
-        }
-    }
-
-    /// <summary>Lista de impressoras reais com caixinha para marcar e número de cópias.</summary>
-    sealed class ListaDestinos : DataGridView
-    {
-        ImpressoraVirtual atual;
-        bool carregando;
+        string mostrado;
         public event Action Alterado = () => { };
 
         public ListaDestinos()
         {
             Dock = DockStyle.Fill;
-            AllowUserToAddRows = AllowUserToDeleteRows = AllowUserToResizeRows = RowHeadersVisible = MultiSelect = false;
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
-            BackgroundColor = Color.White;
-            BorderStyle = BorderStyle.FixedSingle;
-            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            GridColor = Color.Gainsboro;
-            SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            EditMode = DataGridViewEditMode.EditOnEnter;
-            DefaultCellStyle.SelectionBackColor = Color.FromArgb(227, 240, 250);
-            DefaultCellStyle.SelectionForeColor = Color.Black;
-            DefaultCellStyle.Padding = new Padding(2, 5, 2, 5);
-            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-
-            Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = Idioma.T("Usar"), FillWeight = 12 });
-            Columns.Add(new DataGridViewTextBoxColumn { HeaderText = Idioma.T("Impressora"), ReadOnly = true, FillWeight = 46 });
-            var copias = new DataGridViewComboBoxColumn { HeaderText = Idioma.T("Cópias"), FillWeight = 15, FlatStyle = FlatStyle.Flat };
-            for (var n = 1; n <= 20; n++) copias.Items.Add(n.ToString());
-            Columns.Add(copias);
-            Columns.Add(new DataGridViewTextBoxColumn { HeaderText = Idioma.T("Situação"), ReadOnly = true, FillWeight = 27 });
-            foreach (DataGridViewColumn c in Columns) c.SortMode = DataGridViewColumnSortMode.NotSortable;
-
-            CurrentCellDirtyStateChanged += (s, e) => { if (IsCurrentCellDirty) CommitEdit(DataGridViewDataErrorContexts.Commit); };
-            CellValueChanged += (s, e) => { if (!carregando && e.RowIndex >= 0) Alterado(); };
-            CellClick += (s, e) =>
-            {
-                // clicar no nome também marca: alvo maior, mais fácil de acertar
-                if (e.RowIndex >= 0 && (e.ColumnIndex == 1 || e.ColumnIndex == 3))
-                    Rows[e.RowIndex].Cells[0].Value = !(bool)Rows[e.RowIndex].Cells[0].Value;
-            };
+            AutoScroll = true;
+            BackColor = Superficie;
+            Tema.Nativo(this);
+            Margin = Padding.Empty;
         }
 
-        public void Mostrar(ImpressoraVirtual virtual_, List<ImpressoraWindows> todas)
+        public void Mostrar(ImpressoraVirtual atual, List<ImpressoraWindows> todas)
         {
-            carregando = true;
-            atual = virtual_;
-            Rows.Clear();
+            var linhas = new List<LinhaChave>();
             if (atual != null)
             {
-                var reais = todas.Where(p => !p.EhVirtual).ToList();
                 var driver = todas.FirstOrDefault(p => p.Porta == Spooler.PrefixoPorta + atual.Porta)?.Driver;
-                foreach (var p in reais)
-                    Incluir(p.Nome, p.Desligada ? Idioma.T("Desligada: sai quando ligar")
-                        : atual.Tipo == Tipo.Direto && driver != null && p.Driver != driver ? Idioma.T("Modelo diferente: pode sair errado")
-                        : Idioma.T("Pronta"));
-                foreach (var d in atual.Destinos.Where(d => reais.All(p => p.Nome != d.Impressora)))
-                    Incluir(d.Impressora, Idioma.T("Não encontrada"));
+                Destino Marcado(string nome) => atual.Destinos.FirstOrDefault(d => d.Impressora == nome);
+                foreach (var p in todas.Where(p => !p.EhVirtual && (!p.EhDoSistema || Marcado(p.Nome) != null)))
+                {
+                    var diferente = atual.Tipo == Tipo.Direto && driver != null && p.Driver != driver;
+                    linhas.Add(Nova(p.Nome, Marcado(p.Nome), atual.Tipo,
+                        p.Desligada ? Idioma.T("Desligada: sai quando ligar") : diferente ? Idioma.T("Modelo diferente: pode sair errado") : Idioma.T("Pronta"),
+                        p.Desligada ? Suave : diferente ? Ambar : Verde));
+                }
+                foreach (var d in atual.Destinos.Where(d => todas.All(p => p.Nome != d.Impressora)))
+                    linhas.Add(Nova(d.Impressora, d, atual.Tipo, Idioma.T("Não encontrada"), Vermelho));
             }
-            ClearSelection();
-            carregando = false;
+
+            // A lista é relida sempre que a janela volta para a frente; só redesenha se algo mudou.
+            var novo = atual?.Porta + "|" + string.Join("|", linhas.Select(l => l.Text + l.Detalhe + l.Ligado + l.Copias));
+            if (novo == mostrado) { linhas.ForEach(l => l.Dispose()); return; }
+            mostrado = novo;
+
+            SuspendLayout();
+            foreach (var c in Controls.Cast<Control>().ToList()) c.Dispose();
+            if (linhas.Count == 0)
+                Controls.Add(new Label
+                {
+                    Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Suave, UseMnemonic = false,
+                    Text = atual == null ? Idioma.T("Clique em \"+ Nova\" para criar a primeira.") : Idioma.T("Nenhuma impressora encontrada. Instale suas impressoras no Windows e volte aqui.")
+                });
+            // Dock.Top empilha ao contrário, por isso a ordem invertida
+            for (var n = linhas.Count - 1; n >= 0; n--) { linhas[n].TabIndex = n; Controls.Add(linhas[n]); }
+            ResumeLayout(true);
         }
 
-        void Incluir(string nome, string situacao)
+        LinhaChave Nova(string nome, Destino d, Tipo tipo, string detalhe, Color cor)
         {
-            var d = atual.Destinos.FirstOrDefault(x => x.Impressora == nome);
-            Rows.Add(d != null, nome, Math.Max(1, Math.Min(20, d?.Copias ?? 1)).ToString(), situacao);
+            var l = new LinhaChave
+            {
+                Text = nome, Detalhe = detalhe, CorDetalhe = cor, Ligado = d != null, Copias = d?.Copias ?? 1,
+                Impressora = true, Cupom = tipo == Tipo.Direto, Dock = DockStyle.Top
+            };
+            l.Mudou += () => { mostrado = null; Alterado(); };
+            return l;
         }
 
-        public List<Destino> Marcados() => Rows.Cast<DataGridViewRow>().Where(r => (bool)r.Cells[0].Value)
-            .Select(r => new Destino { Impressora = (string)r.Cells[1].Value, Copias = int.Parse((string)r.Cells[2].Value) }).ToList();
+        public List<Destino> Marcados() => Controls.OfType<LinhaChave>().Where(l => l.Ligado).OrderBy(l => l.TabIndex)
+            .Select(l => new Destino { Impressora = l.Text, Copias = l.Copias }).ToList();
     }
 
     sealed class TelaPrincipal : Form
     {
-        readonly Aplicativo app;
-        readonly ComboBox qual = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330, Margin = new Padding(3, 9, 6, 6) };
-        readonly Label explicacao = Estilo.Texto("", null, Estilo.Cinza);
-        readonly ListaDestinos destinos = new ListaDestinos();
-        readonly CheckBox perguntar = new CheckBox { AutoSize = true };
-        readonly CheckBox original = new CheckBox { AutoSize = true };
-        readonly Label salvo = Estilo.Texto("", null, Color.FromArgb(24, 128, 56));
-        readonly ListView historico = new ListView
-        {
-            Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable, MultiSelect = false
-        };
-        readonly Button repetir, excluir, testar;
-        bool carregando;
+        const string PaginaDoProjeto = "https://github.com/jonathacsantos/impressora-multipla";
 
-        ImpressoraVirtual Atual => qual.SelectedItem as ImpressoraVirtual;
+        readonly Aplicativo app;
+        readonly FlowLayoutPanel abas = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        readonly Label pergunta = Rotulo("", Forte);
+        readonly ListaDestinos destinos = new ListaDestinos();
+        readonly LinhaChave perguntar = new LinhaChave { Dock = DockStyle.Fill, Font = Normal };
+        readonly Botao testar, repetir, menu;
+        readonly Label ultima = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, Font = Pequena, Margin = Padding.Empty };
+        ImpressoraVirtual atual;
+        bool carregando;
 
         public TelaPrincipal(Aplicativo app)
         {
             this.app = app;
             SuspendLayout();
-            Estilo.Preparar(this, app);
+            Preparar(this, app, 560, 680);
+            MinimumSize = new Size(E(460), Math.Min(E(560), Height));
             Text = Idioma.T(Config.NomePadrao);
-            ClientSize = new Size(780, 690);
-            MinimumSize = new Size(640, 600);
             StartPosition = FormStartPosition.CenterScreen;
 
-            excluir = Estilo.Botao(Idioma.T("Excluir"), async (s, e) => await Excluir());
-            testar = Estilo.Botao(Idioma.T("Imprimir teste"), async (s, e) => await Testar(), true);
-            repetir = Estilo.Botao(Idioma.T("Repetir"), (s, e) => { if (TrabalhoMarcado != null) app.Repetir(TrabalhoMarcado); });
+            menu = new Botao("•••", Estilo.Discreto, (s, e) => AbrirMenu()) { Anchor = AnchorStyles.Right, AccessibleName = Idioma.T("Mais opções") };
+            testar = new Botao(Idioma.T("Imprimir teste"), Estilo.Principal, async (s, e) => await Testar()) { AutoSize = false, Dock = DockStyle.Fill, Margin = new Padding(0, E(12), 0, E(4)) };
+            repetir = new Botao(Idioma.T("Repetir"), Estilo.Comum, (s, e) => { var t = app.Historico.FirstOrDefault(); if (t != null) app.Repetir(t); }) { Anchor = AnchorStyles.Right, Margin = Padding.Empty };
             perguntar.Text = Idioma.T("Perguntar para onde enviar a cada impressão");
-            original.Text = Idioma.T("Manter o tamanho original (pode cortar as bordas)");
 
-            var idiomas = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Anchor = AnchorStyles.Right, Margin = new Padding(3, 10, 3, 3) };
-            foreach (var nome in Idioma.Nomes.Values) idiomas.Items.Add(nome);
-            idiomas.SelectedItem = Idioma.Nomes[Idioma.Atual];
-            idiomas.SelectionChangeCommitted += (s, e) =>
-            {
-                var codigo = Idioma.Nomes.First(n => n.Value == (string)idiomas.SelectedItem).Key;
-                if (codigo != Idioma.Atual) BeginInvoke((Action)(() => app.TrocarIdioma(codigo)));
-            };
-            var topo = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
-            topo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            topo.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            topo.Controls.Add(Estilo.Texto(Idioma.T("Imprima uma vez, saia em várias"), Estilo.Grande, Estilo.Azul), 0, 0);
-            topo.Controls.Add(idiomas, 1, 0);
+            var fora = Pilha(Padding.Empty);
+            Por(fora, Cabecalho(), E(84));
+            var c = Por(fora, Pilha(new Padding(E(20), E(14), E(20), E(8))), -1);
+            Por(c, abas);
 
-            var c = Estilo.Coluna();
-            Estilo.Por(c, topo);
-            Estilo.Por(c, Estilo.Texto(Idioma.T("1. Ao imprimir em qualquer programa, escolha esta impressora:"), Estilo.Negrito));
-            Estilo.Por(c, Estilo.Linha(qual, Estilo.Botao(Idioma.T("+ Nova"), async (s, e) => await Nova()), excluir));
-            Estilo.Por(c, explicacao);
-            Estilo.Por(c, Estilo.Texto(Idioma.T("2. Marque onde a impressão deve sair:"), Estilo.Negrito));
-            Estilo.Por(c, destinos, 60);
-            Estilo.Por(c, perguntar);
-            Estilo.Por(c, original);
-            Estilo.Por(c, Estilo.Linha(testar, Estilo.Botao(Idioma.T("Atualizar lista"), (s, e) => Recarregar()), salvo));
-            Estilo.Por(c, Estilo.Texto(Idioma.T("Últimas impressões"), Estilo.Negrito));
-            Estilo.Por(c, historico, 40);
-            Estilo.Por(c, Estilo.Linha(repetir, Estilo.Botao(Idioma.T("Copiar diagnóstico"), (s, e) => CopiarDiagnostico())));
-            Controls.Add(c);
+            var cartao = Por(c, new Cartao(12), -1);
+            var dentro = Pilha(Padding.Empty);
+            dentro.BackColor = Superficie;
+            pergunta.Margin = new Padding(E(8), E(2), 0, E(8));
+            Por(dentro, pergunta);
+            Por(dentro, destinos, -1);
+            Por(dentro, new Panel { Dock = DockStyle.Fill, BackColor = Linha, Margin = new Padding(E(8), E(6), E(8), E(6)) }, E(13));
+            Por(dentro, perguntar, E(40));
+            cartao.Controls.Add(dentro);
 
-            historico.Columns.Add(Idioma.T("Hora"));
-            historico.Columns.Add(Idioma.T("Impressora"));
-            historico.Columns.Add(Idioma.T("Situação"));
-            historico.Resize += (s, e) => AjustarColunas();
-            historico.SelectedIndexChanged += (s, e) => repetir.Enabled = TrabalhoMarcado?.Falhou == true && TrabalhoMarcado.Arquivo != null;
-            qual.SelectedIndexChanged += (s, e) => MostrarAtual();
+            Por(c, testar, E(60));
+            var rodape = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill, Margin = Padding.Empty };
+            rodape.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            rodape.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            rodape.Controls.Add(ultima, 0, 0);
+            rodape.Controls.Add(repetir, 1, 0);
+            Por(c, rodape, E(44));
+            Controls.Add(fora);
+
             destinos.Alterado += Gravar;
-            perguntar.CheckedChanged += (s, e) => Gravar();
-            original.CheckedChanged += (s, e) => Gravar();
-
+            perguntar.Mudou += Gravar;
+            Activated += (s, e) => { if (Enabled) MostrarAtual(); };
             ResumeLayout(true);
-            Listar(app.Config.Impressoras.FirstOrDefault());
+
+            atual = app.Config.Impressoras.FirstOrDefault();
+            MontarAbas();
             AtualizarHistorico();
+            ActiveControl = testar;
         }
 
-        Trabalho TrabalhoMarcado => historico.SelectedItems.Count == 0 ? null : (Trabalho)historico.SelectedItems[0].Tag;
-
-        void AjustarColunas()
+        Control Cabecalho()
         {
-            var w = historico.ClientSize.Width;
-            historico.Columns[0].Width = w * 13 / 100;
-            historico.Columns[1].Width = w * 27 / 100;
-            historico.Columns[2].Width = w * 60 / 100 - 4;
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Topo, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty, Padding = new Padding(E(20), 0, E(14), 0) };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var desenho = new Panel { Size = new Size(E(38), E(38)), Anchor = AnchorStyles.None, Margin = new Padding(0, 0, E(14), 0) };
+            desenho.Paint += (s, e) => Impressora(e.Graphics, new RectangleF(E(2), E(2), E(34), E(34)), Color.White, false);
+            var textos = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding.Empty };
+            var titulo = Rotulo(Idioma.T(Config.NomePadrao), Titulo, Color.White);
+            var frase = Rotulo(Idioma.T("Imprima uma vez, saia em várias"), Pequena, Color.FromArgb(222, 236, 248));
+            titulo.Margin = frase.Margin = Padding.Empty;
+            textos.Controls.Add(titulo);
+            textos.Controls.Add(frase);
+            t.Controls.Add(desenho, 0, 0);
+            t.Controls.Add(textos, 1, 0);
+            t.Controls.Add(menu, 2, 0);
+            return t;
         }
 
-        void Listar(ImpressoraVirtual escolhida)
+        void MontarAbas()
         {
-            qual.Items.Clear();
-            qual.Items.AddRange(app.Config.Impressoras.ToArray());
-            if (escolhida != null) qual.SelectedItem = escolhida;
-            else MostrarAtual();
+            abas.SuspendLayout();
+            foreach (var c in abas.Controls.Cast<Control>().ToList()) c.Dispose();
+            // com uma impressora só, a aba dela seria um botão que não faz nada
+            if (app.Config.Impressoras.Count > 1)
+                foreach (var i in app.Config.Impressoras)
+                    abas.Controls.Add(new Botao(i.Nome, Estilo.Comum, (s, e) => { atual = i; MontarAbas(); }) { Escolhido = i == atual });
+            abas.Controls.Add(new Botao(Idioma.T("+ Nova"), Estilo.Discreto, async (s, e) => await Nova()));
+            foreach (Control c in abas.Controls) c.Margin = new Padding(0, 0, E(8), E(10));
+            abas.ResumeLayout(true);
+            MostrarAtual();
         }
-
-        void Recarregar() => MostrarAtual();
 
         void MostrarAtual()
         {
             carregando = true;
-            var i = Atual;
-            salvo.Text = "";
-            explicacao.Text = i == null ? Idioma.T("Clique em \"+ Nova\" para criar a primeira.")
-                : i.Tipo == Tipo.Folha ? Idioma.T("Tipo Folha: documentos comuns, em impressoras de qualquer marca.")
-                : Idioma.T("Tipo Cupom/Etiqueta: impressoras térmicas do mesmo modelo de \"{0}\".", i.Modelo);
-            excluir.Enabled = testar.Enabled = perguntar.Enabled = original.Enabled = destinos.Enabled = i != null;
-            original.Visible = i?.Tipo != Tipo.Direto;
-            perguntar.Checked = i?.Perguntar == true;
-            original.Checked = i?.TamanhoOriginal == true;
-            destinos.Mostrar(i, Spooler.Listar());
+            pergunta.Text = atual == null ? "" : Idioma.T("Tudo que eu imprimir em \"{0}\" sai em:", atual.Nome);
+            testar.Enabled = perguntar.Enabled = atual != null;
+            perguntar.Ligado = atual?.Perguntar == true;
+            destinos.Mostrar(atual, Spooler.Listar());
             carregando = false;
         }
 
         void Gravar()
         {
-            if (carregando || Atual == null) return;
-            Atual.Destinos = destinos.Marcados();
-            Atual.Perguntar = perguntar.Checked;
-            Atual.TamanhoOriginal = original.Checked;
+            if (carregando || atual == null) return;
+            atual.Destinos = destinos.Marcados();
+            atual.Perguntar = perguntar.Ligado;
             app.Salvar();
-            salvo.Text = Idioma.T("✓ Salvo");
+            AtualizarHistorico();
+        }
+
+        void AbrirMenu()
+        {
+            var m = Tema.Menu();
+            m.Closed += (s, e) => BeginInvoke((Action)m.Dispose);
+            if (atual != null)
+            {
+                if (atual.Tipo == Tipo.Folha)
+                    ((ToolStripMenuItem)m.Items.Add(Idioma.T("Manter o tamanho original (pode cortar as bordas)"), null, (s, e) =>
+                    {
+                        atual.TamanhoOriginal = !atual.TamanhoOriginal;
+                        app.Salvar();
+                    })).Checked = atual.TamanhoOriginal;
+                m.Items.Add(Idioma.T("Excluir \"{0}\"", atual.Nome).Replace("&", "&&"), null, async (s, e) => await Excluir());
+                m.Items.Add(new ToolStripSeparator());
+            }
+            m.Items.Add(Idioma.T("Últimas impressões"), null, (s, e) => { using (var t = new TelaHistorico(app)) t.ShowDialog(this); });
+            m.Items.Add(Idioma.T("Copiar diagnóstico"), null, (s, e) => CopiarDiagnostico());
+            m.Items.Add(Idioma.T("Página do projeto"), null, (s, e) => Process.Start(PaginaDoProjeto));
+            var idiomas = new ToolStripMenuItem(Idioma.Atual == "en" ? "Language" : Idioma.T("Idioma") + " / Language");
+            foreach (var n in Idioma.Nomes)
+                idiomas.DropDownItems.Add(new ToolStripMenuItem(n.Value, null, (s, e) => BeginInvoke((Action)(() => app.TrocarIdioma(n.Key)))) { Checked = n.Key == Idioma.Atual });
+            m.Items.Add(idiomas);
+            var temas = new ToolStripMenuItem(Idioma.T("Tema"));
+            foreach (var t in new[] { new[] { Tema.Automatico, Idioma.T("Igual ao Windows") }, new[] { Tema.Claro, Idioma.T("Claro") }, new[] { Tema.Escuro, Idioma.T("Escuro") } })
+                temas.DropDownItems.Add(new ToolStripMenuItem(t[1], null, (s, e) => BeginInvoke((Action)(() => app.TrocarTema(t[0])))) { Checked = t[0] == app.Config.Tema });
+            m.Items.Add(temas);
+            m.Show(menu, new Point(menu.Width, menu.Height), ToolStripDropDownDirection.BelowLeft);
         }
 
         async Task Nova()
@@ -274,15 +235,16 @@ namespace ImpressoraMultipla
                     if (!await Admin.Criar(t.Resultado)) return;
                     app.Config.Impressoras.Add(t.Resultado);
                     app.Salvar();
-                    Listar(t.Resultado);
+                    atual = t.Resultado;
                 }
                 finally { Enabled = true; Activate(); }
+                MontarAbas();
             }
         }
 
         async Task Excluir()
         {
-            var i = Atual;
+            var i = atual;
             if (MessageBox.Show(this, Idioma.T("Excluir \"{0}\"? As suas impressoras reais não mudam.", i.Nome), Text,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             Enabled = false;
@@ -291,15 +253,16 @@ namespace ImpressoraMultipla
                 if (!await Admin.Remover(i)) return;
                 app.Config.Impressoras.Remove(i);
                 app.Salvar();
-                Listar(app.Config.Impressoras.FirstOrDefault());
+                atual = app.Config.Impressoras.FirstOrDefault();
             }
             finally { Enabled = true; Activate(); }
+            MontarAbas();
         }
 
         /// <summary>Passa pela impressora virtual de verdade, então testa o caminho inteiro.</summary>
         async Task Testar()
         {
-            var i = Atual;
+            var i = atual;
             if (i.Destinos.Count == 0 && !i.Perguntar)
             {
                 MessageBox.Show(this, Idioma.T("Marque pelo menos uma impressora antes de testar."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -333,24 +296,31 @@ namespace ImpressoraMultipla
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        /// <summary>Uma linha só: o que falta fazer, a última impressão ou "pronto".</summary>
         public void AtualizarHistorico()
         {
-            var marcado = TrabalhoMarcado;
-            historico.BeginUpdate();
-            historico.Items.Clear();
-            foreach (var t in app.Historico)
-                historico.Items.Add(new ListViewItem(new[] { t.Hora.ToString("HH:mm:ss"), t.Origem.Nome, t.Situacao })
-                {
-                    Tag = t, ForeColor = t.Falhou ? Color.FromArgb(179, 38, 30) : Color.Black, Selected = t == marcado
-                });
-            historico.EndUpdate();
-            AjustarColunas();
-            repetir.Enabled = TrabalhoMarcado?.Falhou == true && TrabalhoMarcado.Arquivo != null;
+            var t = app.Historico.FirstOrDefault();
+            repetir.Visible = t?.Falhou == true && t.Arquivo != null;
+            if (t != null)
+            {
+                ultima.Text = t.Hora.ToString("HH:mm") + "  " + t.Situacao;
+                ultima.ForeColor = t.Falhou ? Vermelho : Verde;
+            }
+            else if (app.FaltaEscolher)
+            {
+                ultima.Text = Idioma.T("Falta ligar pelo menos uma impressora na lista acima.");
+                ultima.ForeColor = Ambar;
+            }
+            else
+            {
+                ultima.Text = Inicio.ComWindows() ? Idioma.T("Pronto para imprimir. Inicia sozinho com o Windows.") : Idioma.T("Pronto para imprimir.");
+                ultima.ForeColor = Verde;
+            }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } // continua ao lado do relógio
+            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); app.AvisarQueContinua(); }
             base.OnFormClosing(e);
         }
     }
@@ -380,49 +350,116 @@ namespace ImpressoraMultipla
         }
     }
 
+    sealed class TelaHistorico : Form
+    {
+        readonly Aplicativo app;
+        readonly Botao repetir;
+        readonly ListView lista = new ListView
+        {
+            Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, BorderStyle = BorderStyle.None,
+            HeaderStyle = ColumnHeaderStyle.Nonclickable, ShowItemToolTips = true
+        };
+
+        public TelaHistorico(Aplicativo app)
+        {
+            this.app = app;
+            Preparar(this, app, 640, 400);
+            Text = Idioma.T("Últimas impressões");
+            StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = MaximizeBox = ShowInTaskbar = false;
+            lista.BackColor = Superficie;
+            lista.ForeColor = Texto;
+            Tema.Nativo(lista);
+            // o cabeçalho nativo fica branco no tema escuro
+            lista.OwnerDraw = true;
+            lista.DrawItem += (s, e) => e.DrawDefault = true;
+            lista.DrawSubItem += (s, e) => e.DrawDefault = true;
+            lista.DrawColumnHeader += (s, e) =>
+            {
+                using (var b = new SolidBrush(Superficie)) e.Graphics.FillRectangle(b, e.Bounds);
+                using (var l = new Pen(Linha)) e.Graphics.DrawLine(l, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, Pequena, Rectangle.Inflate(e.Bounds, -E(4), 0), Suave, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+            };
+            lista.Columns.Add(Idioma.T("Hora"));
+            lista.Columns.Add(Idioma.T("Impressora"));
+            lista.Columns.Add(Idioma.T("Situação"));
+            foreach (var t in app.Historico)
+                lista.Items.Add(new ListViewItem(new[] { t.Hora.ToString("HH:mm:ss"), t.Origem.Nome, t.Situacao })
+                { Tag = t, ToolTipText = t.Situacao, ForeColor = t.Falhou ? Vermelho : Texto });
+            repetir = new Botao(Idioma.T("Repetir"), Estilo.Principal, (s, e) => { app.Repetir(Marcado); Close(); }) { Enabled = false };
+            lista.SelectedIndexChanged += (s, e) => repetir.Enabled = Marcado?.Falhou == true && Marcado.Arquivo != null;
+            lista.Resize += (s, e) => Ajustar();
+
+            var fechar = new Botao(Idioma.T("Fechar"), Estilo.Comum) { DialogResult = DialogResult.Cancel };
+            var c = Pilha(new Padding(E(16)));
+            var cartao = Por(c, new Cartao(10), -1);
+            cartao.Controls.Add(lista);
+            var botoes = Por(c, new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, E(12), 0, 0) });
+            botoes.Controls.AddRange(new Control[] { repetir, fechar });
+            Controls.Add(c);
+            CancelButton = fechar;
+            Ajustar();
+        }
+
+        Trabalho Marcado => lista.SelectedItems.Count == 0 ? null : (Trabalho)lista.SelectedItems[0].Tag;
+
+        void Ajustar()
+        {
+            var w = lista.ClientSize.Width;
+            lista.Columns[0].Width = w * 14 / 100;
+            lista.Columns[1].Width = w * 28 / 100;
+            lista.Columns[2].Width = w * 58 / 100 - E(2);
+        }
+    }
+
     sealed class TelaNova : Form
     {
-        readonly TextBox nome = new TextBox { Width = 380, MaxLength = 60 };
-        readonly RadioButton folha = new RadioButton { AutoSize = true, Checked = true, Font = Estilo.Negrito };
-        readonly RadioButton direto = new RadioButton { AutoSize = true, Font = Estilo.Negrito };
-        readonly ComboBox modelo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 380, Enabled = false };
-        readonly List<ImpressoraWindows> existentes = Spooler.Listar();
         readonly Aplicativo app;
+        readonly TextBox nome = new TextBox { Dock = DockStyle.Fill, MaxLength = 60, Font = Forte, Margin = new Padding(0, 0, 0, E(12)) };
+        readonly CartaoEscolha folha, direto;
+        readonly Label qual = Rotulo(Idioma.T("Qual é a impressora térmica?"));
+        readonly ComboBox modelo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+        readonly List<ImpressoraWindows> existentes = Spooler.Listar();
         public ImpressoraVirtual Resultado { get; private set; }
 
         public TelaNova(Aplicativo app)
         {
             this.app = app;
             SuspendLayout();
-            Estilo.Preparar(this, app);
+            Preparar(this, app, 460, 450);
             Text = Idioma.T("Nova impressora");
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(560, 400);
 
-            folha.Text = Idioma.T("Folha");
-            direto.Text = Idioma.T("Cupom ou etiqueta");
-            modelo.Items.AddRange(existentes.Where(p => !p.EhVirtual).Select(p => (object)p.Nome).ToArray());
-            direto.CheckedChanged += (s, e) => modelo.Enabled = direto.Checked;
+            folha = new CartaoEscolha(Idioma.T("Folha"), Idioma.T("Pedidos, notas, PDF, fotos. Funciona com qualquer marca."), false) { Checked = true };
+            direto = new CartaoEscolha(Idioma.T("Cupom ou etiqueta"), Idioma.T("Impressoras térmicas iguais ou compatíveis entre si."), true);
+            nome.BackColor = modelo.BackColor = Superficie;
+            nome.ForeColor = modelo.ForeColor = Texto;
+            nome.BorderStyle = BorderStyle.FixedSingle;
+            if (Tema.EhEscuro) modelo.FlatStyle = FlatStyle.Flat;
+            modelo.Items.AddRange(existentes.Where(p => !p.EhVirtual && !p.EhDoSistema).Select(p => (object)p.Nome).ToArray());
+            qual.Visible = modelo.Visible = false;
+            direto.CheckedChanged += (s, e) => qual.Visible = modelo.Visible = direto.Checked;
 
-            var c = Estilo.Coluna();
-            Estilo.Por(c, Estilo.Texto(Idioma.T("Nome que vai aparecer no Windows:")));
-            Estilo.Por(c, nome);
-            Estilo.Por(c, Estilo.Texto(Idioma.T("O que você vai imprimir?")));
-            Estilo.Por(c, folha);
-            Estilo.Por(c, Estilo.Texto(Idioma.T("Pedidos, notas, PDF, fotos. Funciona com qualquer marca."), null, Estilo.Cinza));
-            Estilo.Por(c, direto);
-            Estilo.Por(c, Estilo.Texto(Idioma.T("Impressoras térmicas iguais ou compatíveis entre si. Qual é o modelo?"), null, Estilo.Cinza));
-            Estilo.Por(c, modelo);
-            Estilo.Por(c, Estilo.Texto(Idioma.T("O Windows vai pedir permissão de administrador."), null, Estilo.Cinza));
-            var ok = Estilo.Botao(Idioma.T("Criar"), (s, e) => Confirmar(), true);
-            var cancelar = Estilo.Botao(Idioma.T("Cancelar"), null);
-            cancelar.DialogResult = DialogResult.Cancel;
-            Estilo.Por(c, Estilo.Linha(ok, cancelar));
+            var c = Pilha(new Padding(E(20), E(16), E(20), E(16)));
+            Por(c, Rotulo(Idioma.T("O que você vai imprimir?"), Forte));
+            Por(c, folha, E(82));
+            Por(c, direto, E(82));
+            Por(c, Rotulo(Idioma.T("Nome que vai aparecer no Windows:")));
+            Por(c, nome);
+            Por(c, qual);
+            Por(c, modelo);
+            Por(c, new Panel { Margin = Padding.Empty, Size = Size.Empty }, -1);
+            Por(c, Rotulo(Idioma.T("O Windows vai pedir permissão de administrador."), Pequena, Suave));
+            var ok = new Botao(Idioma.T("Criar"), Estilo.Principal, (s, e) => Confirmar());
+            var cancelar = new Botao(Idioma.T("Cancelar"), Estilo.Comum) { DialogResult = DialogResult.Cancel };
+            var botoes = Por(c, new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, E(8), 0, 0) });
+            botoes.Controls.AddRange(new Control[] { ok, cancelar });
             Controls.Add(c);
             AcceptButton = ok;
             CancelButton = cancelar;
+            ActiveControl = nome;
             ResumeLayout(true);
         }
 
@@ -456,24 +493,24 @@ namespace ImpressoraMultipla
             using (var f = new TelaEscolher())
             {
                 f.SuspendLayout();
-                Estilo.Preparar(f, app);
+                Preparar(f, app, 480, 440);
                 f.Text = i.Nome;
-                f.ClientSize = new Size(600, 400);
                 f.StartPosition = FormStartPosition.CenterScreen;
                 f.TopMost = true;
                 f.MinimizeBox = f.MaximizeBox = false;
                 var lista = new ListaDestinos();
-                var c = Estilo.Coluna();
-                Estilo.Por(c, Estilo.Texto(Idioma.T("Onde esta impressão deve sair?"), Estilo.Negrito));
-                Estilo.Por(c, lista, 100);
-                var ok = Estilo.Botao(Idioma.T("Imprimir"), null, true);
-                var nao = Estilo.Botao(Idioma.T("Cancelar"), null);
-                ok.DialogResult = DialogResult.OK;
-                nao.DialogResult = DialogResult.Cancel;
-                Estilo.Por(c, Estilo.Linha(ok, nao));
+                var c = Pilha(new Padding(E(20), E(14), E(20), E(16)));
+                Por(c, Rotulo(Idioma.T("Onde esta impressão deve sair?"), Forte));
+                var cartao = Por(c, new Cartao(10), -1);
+                cartao.Controls.Add(lista);
+                var ok = new Botao(Idioma.T("Imprimir"), Estilo.Principal) { DialogResult = DialogResult.OK };
+                var nao = new Botao(Idioma.T("Cancelar"), Estilo.Comum) { DialogResult = DialogResult.Cancel };
+                var botoes = Por(c, new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, E(12), 0, 0) });
+                botoes.Controls.AddRange(new Control[] { ok, nao });
                 f.Controls.Add(c);
                 f.AcceptButton = ok;
                 f.CancelButton = nao;
+                f.ActiveControl = ok;
                 f.ResumeLayout(true);
                 f.Shown += (s, e) => f.Activate();
                 lista.Mostrar(i, Spooler.Listar());

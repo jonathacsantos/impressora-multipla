@@ -9,7 +9,7 @@
     <Prefer32Bit>false</Prefer32Bit>
     <AssemblyName>ImpressoraMultipla</AssemblyName>
     <RootNamespace>ImpressoraMultipla</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Impressora Múltipla</Product>
     <AssemblyTitle>Impressora Múltipla</AssemblyTitle>
     <Company>Projeto Impressora Múltipla</Company>

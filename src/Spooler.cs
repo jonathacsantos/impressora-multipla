@@ -12,6 +12,10 @@ namespace ImpressoraMultipla
         public string Nome, Driver, Porta;
         public bool Desligada;
         public bool EhVirtual => Porta != null && Porta.StartsWith(Spooler.PrefixoPorta, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Fax, OneNote, "Salvar como PDF": não são papel e abririam janelas; ficam fora da lista.</summary>
+        public bool EhDoSistema => Porta != null && new[] { "PORTPROMPT:", "SHRFAX:", "nul:", "Microsoft.Office.OneNote" }
+            .Any(p => Porta.StartsWith(p, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Conversa com o serviço de impressão do Windows.</summary>

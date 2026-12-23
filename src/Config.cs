@@ -41,6 +41,7 @@ namespace ImpressoraMultipla
         public const int PrimeiraPorta = 9410;
 
         [DataMember] public string Idioma { get; set; } = ImpressoraMultipla.Idioma.Padrao;
+        [DataMember] public string Tema { get; set; } = ImpressoraMultipla.Tema.Automatico;
         [DataMember] public List<ImpressoraVirtual> Impressoras { get; set; } = new List<ImpressoraVirtual>();
 
         public static string Pasta { get; set; } = Path.Combine(
@@ -58,6 +59,7 @@ namespace ImpressoraMultipla
             using (var f = File.OpenRead(Arquivo))
             {
                 var c = (Config)new DataContractJsonSerializer(typeof(Config)).ReadObject(f);
+                if (c.Tema == null) c.Tema = ImpressoraMultipla.Tema.Automatico; // arquivo da versão 1.0
                 if (c.Impressoras == null) c.Impressoras = new List<ImpressoraVirtual>();
                 return c;
             }
